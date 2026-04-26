@@ -1,0 +1,11 @@
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    volumes:
+      - ..:/app        # todo-api/ 全体をコンテナの /app にマウント
+    working_dir: /app
+    ports:
+      - "8000:8000"    # ホスト8000 → コンテナ8000
+    command: php src/artisan serve --host=0.0.0.0 --port=8000
