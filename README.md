@@ -548,6 +548,84 @@ $this->app->singleton(TodoRepositoryInterface::class, EloquentTodoRepository::cl
 | `RefreshDatabase` を Feature テストに追加した | テスト実行前に migration を自動実行してテーブルを作り、テスト後にリセットする。これがないと「テーブルが存在しない」エラーになる |
 | コメントアウトで Before を残した | Fake → Eloquent でどこが変わったか一目でわかるようにするため |
 
+## 7.MySQL への切り替え
+
+SQLite（ファイルDB）から MySQL（サーバー型DB）に切り替えた。変更したファイルは3つ。
+
+### 変更ファイルと理由
+
+#### Dockerfile
+```dockerfile
+# 追加
+RUN docker-php-ext-install pdo_mysql
+```
+| 実装 | 理由 |
+|------|------|
+| `pdo_mysql` を追加した | PHP はデフォルトで SQLite ドライバを持っているが MySQL ドライバは別途インストールが必要 |
+
+#### docker-compose.yml
+```yaml
+services:
+  app:
+    depends_on:
+      db:
+        condition: service_healthy  # db が起動完了してから app を起動
+
+  db:
+    image: mysql:8.0
+    environment:
+      MYSQL_DATABASE: todo
+      MYSQL_ROOT_PASSWORD: secret
+    ports:
+      - "3306:3306"
+    volumes:
+      - db_data:/var/lib/mysql  # データ永続化
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-psecret"]
+      interval: 5s
+      retries: 10
+
+volumes:
+  db_data:
+```
+
+| 実装 | 理由 |
+|------|------|
+| `db` サービスを追加した | MySQL はサーバーとして常駐させる必要があるため、app とは別コンテナで動かす |
+| `depends_on` + `healthcheck` にした | `depends_on` だけだとコンテナが「起動中」でも MySQL の初期化が終わっていないことがある。`service_healthy` にすることで完全に準備できてから app を起動する |
+| `volumes: db_data` にした | コンテナを削除してもデータが消えないようにするため。ボリュームはコンテナとは独立して管理される |
+| `ports: 3306:3306` にした | ホストの DB クライアント（TablePlus など）から直接 MySQL に接続して中身を確認できるようにするため |
+
+#### .env
+```
+DB_CONNECTION=mysql
+DB_HOST=db      # docker-compose.yml のサービス名がそのまま使える
+DB_PORT=3306
+DB_DATABASE=todo
+DB_USERNAME=root
+DB_PASSWORD=secret
+```
+
+| 実装 | 理由 |
+|------|------|
+| `DB_HOST=db` にした | Docker ネットワーク内ではサービス名がホスト名として解決される。`localhost` や `127.0.0.1` では app コンテナ自身を指してしまい接続できない |
+
+### 起動・migration コマンド
+
+```bash
+# ビルド（Dockerfile を変更したとき）
+docker compose -f docker/docker-compose.yml build
+
+# 起動（db → app の順で自動起動）
+docker compose -f docker/docker-compose.yml up -d
+
+# migration 実行
+docker compose -f docker/docker-compose.yml run --rm -w /app/src app php artisan migrate
+
+# 停止
+docker compose -f docker/docker-compose.yml down
+```
+
 
 
 

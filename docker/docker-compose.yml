@@ -9,3 +9,23 @@ services:
     ports:
       - "8000:8000"    # ホスト8000 → コンテナ8000
     command: php src/artisan serve --host=0.0.0.0 --port=8000
+    depends_on:
+      db:
+        condition: service_healthy  # db が起動完了してから app を起動する
+
+  db:
+    image: mysql:8.0
+    environment:
+      MYSQL_DATABASE: todo
+      MYSQL_ROOT_PASSWORD: secret
+    ports:
+      - "3306:3306"    # ホストからDBクライアントで接続できるようにする
+    volumes:
+      - db_data:/var/lib/mysql  # データを永続化（コンテナを消してもデータが残る）
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-psecret"]
+      interval: 5s
+      retries: 10
+
+volumes:
+  db_data:
